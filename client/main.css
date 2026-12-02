@@ -1,0 +1,35 @@
+/* client/main.css */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Arial, Helvetica, sans-serif; background: #f3f4f6; }
+.app { max-width: 700px; margin: 0 auto; padding: 15px; }
+.header { background: linear-gradient(135deg, #7c3aed, #ec4899); color: white; padding: 20px; border-radius: 15px; text-align: center; }
+.header h1 { margin: 0; font-size: 28px; }
+.header p { margin: 5px 0 0; }
+.nav { display: flex; gap: 8px; margin: 15px 0; }
+.nav button { flex: 1; padding: 10px 5px; border: none; border-radius: 10px; background: white; cursor: pointer; font-weight: bold; font-size: 13px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+.nav button.active { background: #7c3aed; color: white; }
+.card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); margin-bottom: 15px; }
+.card h2 { margin-top: 0; }
+label { display: block; font-weight: bold; margin: 12px 0 5px; font-size: 14px; }
+input, select { width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 10px; font-size: 15px; outline: none; }
+input:focus, select:focus { border-color: #7c3aed; }
+.btn { width: 100%; padding: 13px; border: none; border-radius: 10px; color: white; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 12px; }
+.btn-purple { background: #7c3aed; }
+.btn-pink { background: #ec4899; }
+.btn-green { background: #22c55e; }
+.btn-blue { background: #3b82f6; }
+.btn-orange { background: #f59e0b; }
+.opcion { width: 100%; padding: 15px; margin: 6px 0; border: none; border-radius: 12px; font-size: 17px; font-weight: bold; text-align: left; cursor: pointer; color: white; background: #7c3aed; }
+.opcion:disabled { cursor: not-allowed; }
+.badge { background: #ddd6fe; color: #5b21b6; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+.timer { text-align: center; font-size: 32px; font-weight: bold; margin: 10px 0; }
+.jugador { display: flex; justify-content: space-between; align-items: center; padding: 10px; background: #f3f4f6; border-radius: 10px; margin: 5px 0; }
+.pregunta-card { background: #f9fafb; border: 1px solid #e5e7eb; padding: 12px; border-radius: 10px; margin: 10px 0; }
+.confeti { font-size: 28px; animation: confetiAnim 1s ease-in-out infinite alternate; letter-spacing: 5px; }
+@keyframes confetiAnim { from { transform: translateY(0) scale(1); } to { transform: translateY(-8px) scale(1.1); } }
+.podio { display: flex; align-items: flex-end; justify-content: center; gap: 10px; margin: 20px 0 10px; }
+.podio-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 140px; }
+.podio-barra { width: 100%; border-radius: 12px 12px 0 0; padding: 12px 5px; font-weight: bold; color: white; margin-top: 8px; text-align: center; }
+.podio-barra.oro { background: linear-gradient(180deg, #fbbf24, #f59e0b); height: 110px; font-size: 18px; box-shadow: 0 0 20px rgba(245, 158, 11, 0.5); }
+.podio-barra.plata { background: linear-gradient(180deg, #d1d5db, #9ca3af); height: 80px; }
+.podio-barra.bronce { background: linear-gradient(180deg, #d97706, #b45309); height: 60px; }
