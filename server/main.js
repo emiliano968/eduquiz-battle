@@ -1,134 +1,299 @@
 import { Meteor } from 'meteor/meteor';
+import { Mongo } from 'meteor/mongo';
 import { check, Match } from 'meteor/check';
-import { Materias, Preguntas, Salas, Jugadores } from '../imports/api/colecciones';
 
-// =============================
-// 1. PUBLICACIONES
-// =============================
-Meteor.publish('materias', function () {
-  return Materias.find({}, { sort: { creada: -1 } });
-});
+// ==============================
+// COLECCIONES
+// ==============================
+export const Materias = new Mongo.Collection('materias');
+export const Preguntas = new Mongo.Collection('preguntas');
+export const Resultados = new Mongo.Collection('resultados');
+export const Salas = new Mongo.Collection('salas');
 
-Meteor.publish('preguntas', function () {
-  return Preguntas.find({}, { sort: { creada: -1 } });
-});
+// ==============================
+// PUBLICACIONES
+// ==============================
+if (Meteor.isServer) {
+  Meteor.publish('materias', function () {
+    return Materias.find({}, { sort: { creadaEn: -1 } });
+  });
 
-Meteor.publish('salas', function () {
-  const ayer = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  return Salas.find({ creada: { $gte: ayer } }, { sort: { creada: -1 }, limit: 50 });
-});
+  Meteor.publish('preguntas', function () {
+    return Preguntas.find({}, { sort: { creadaEn: 1 } });
+  });
 
-Meteor.publish('jugadores', function () {
-  return Jugadores.find({}, { sort: { puntos: -1 }, limit: 50 });
-});
-
-// =============================
-// 2. METODOS - MATERIAS
-// =============================
-Meteor.methods({
-  'materias.crear': async function (datos) {
-    check(datos, { nombre: String, emoji: String, color: String, descripcion: Match.Maybe(String), creador: String });
-    if (!datos.nombre.trim()) throw new Meteor.Error('vacio', 'El nombre no puede estar vacio');
-    const yaExiste = await Materias.find({ nombre: datos.nombre.trim() }).countAsync();
-    if (yaExiste > 0) throw new Meteor.Error('duplicado', 'Esa materia ya existe');
-    return Materias.insertAsync({ nombre: datos.nombre.trim(), emoji: datos.emoji || '📚', color: datos.color || '#7c3aed', descripcion: (datos.descripcion || '').trim(), creador: datos.creador || 'Anonimo', creada: new Date() });
-  },
-
-  'materias.eliminar': async function (materiaId) {
+  Meteor.publish('preguntasPorMateria', function (materiaId) {
     check(materiaId, String);
-    const borradas = await Preguntas.find({ materiaId }).countAsync();
-    await Preguntas.removeAsync({ materiaId });
-    await Materias.removeAsync(materiaId);
-    return { borradas };
-  },
+    return Preguntas.find({ materiaId }, { sort: { creadaEn: 1 } });
+  });
 
-  // =============================
-  // 3. METODOS - PREGUNTAS
-  // =============================
-  'preguntas.crear': async function (datos) {
-    check(datos, { materiaId: String, texto: String, opciones: [String], respuesta: String, dificultad: String, explicacion: Match.Maybe(String), creador: String });
-    const materia = await Materias.findOneAsync(datos.materiaId);
-    if (!materia) throw new Meteor.Error('no-materia', 'Esa materia no existe');
-    if (datos.opciones.length !== 4) throw new Meteor.Error('opciones', 'Deben ser 4 opciones');
-    return Preguntas.insertAsync({ materiaId: datos.materiaId, texto: datos.texto.trim(), opciones: datos.opciones.map(o => o.trim()), respuesta: datos.respuesta.trim(), dificultad: ['facil', 'media', 'dificil'].includes(datos.dificultad) ? datos.dificultad : 'facil', explicacion: (datos.explicacion || '').trim(), creador: datos.creador || 'Anonimo', creada: new Date() });
-  },
+  Meteor.publish('resultados', function () {
+  return Resultados.find({}, { sort: { fecha: -1 } });
+  });
 
-  'preguntas.eliminar': async function (preguntaId) {
-    check(preguntaId, String);
-    return Preguntas.removeAsync(preguntaId);
-  },
+  Meteor.publish('salas', function () {
+  return Salas.find({});
+});
+}
 
-  // =============================
-  // 4. METODOS - SALAS
-  // =============================
-  'salas.crear': async function (datos) {
-    check(datos, { nombre: String, avatar: Match.Maybe(String), materias: [String], modo: String });
-    const codigo = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const id = await Salas.insertAsync({ nombre: datos.nombre.trim(), codigo, puntos: 0, materias: datos.materias || [], modo: ['normal', 'contrarreloj', 'supervivencia'].includes(datos.modo) ? datos.modo : 'normal', jugadores: [{ nombre: datos.nombre.trim(), avatar: datos.avatar || '🦊' }], estado: 'esperando', creada: new Date() });
-    return { id, codigo };
-  },
+// ==============================
+// FUNCIONES DE AYUDA
+// ==============================
+function limpiarTexto(texto) {
+  if (!texto) return '';
+  return String(texto).trim();
+}
 
-  'salas.unirse': async function (codigo, nombre, avatar) {
-    check(codigo, String);
+function validarOpciones(opciones) {
+  if (!Array.isArray(opciones) || opciones.length < 2) {
+    throw new Meteor.Error('opciones-invalidas', 'La pregunta debe tener al menos 2 opciones');
+  }
+  const limpias = opciones.map((o) => limpiarTexto(o));
+  if (limpias.some((o) => o === '')) {
+    throw new Meteor.Error('opciones-vacias', 'Ninguna opción puede estar vacía');
+  }
+  return limpias;
+}
+
+// ==============================
+// MÉTODOS
+// ==============================
+Meteor.methods({
+  // ---------- MATERIAS ----------
+
+  async 'materias.crear'(nombre, descripcion) {
     check(nombre, String);
-    const sala = await Salas.findOneAsync({ codigo: codigo.toUpperCase() });
-    if (!sala) throw new Meteor.Error('no-existe', 'Esa sala no existe');
-    if (sala.jugadores.some(j => j.nombre === nombre)) return sala._id;
-    await Salas.updateAsync(sala._id, { $push: { jugadores: { nombre: nombre.trim(), avatar: avatar || '🦊' } } });
-    return sala._id;
+    check(descripcion, Match.Maybe(String));
+
+    const nombreLimpio = limpiarTexto(nombre);
+    if (!nombreLimpio) {
+      throw new Meteor.Error('nombre-vacio', 'El nombre de la materia no puede estar vacío');
+    }
+
+    const id = await Materias.insertAsync({
+      nombre: nombreLimpio,
+      descripcion: limpiarTexto(descripcion),
+      creadaEn: new Date(),
+      actualizadaEn: new Date(),
+    });
+
+    console.log('MATERIA CREADA', id, nombreLimpio);
+    return id;
   },
 
-  'salas.empezar': async function (salaId) {
-    check(salaId, String);
-    return Salas.updateAsync(salaId, { $set: { estado: 'jugando', empezo: new Date() } });
+  async 'materias.editar'(id, nombre, descripcion) {
+    check(id, String);
+    check(nombre, String);
+    check(descripcion, Match.Maybe(String));
+
+    const nombreLimpio = limpiarTexto(nombre);
+    if (!nombreLimpio) {
+      throw new Meteor.Error('nombre-vacio', 'El nombre no puede estar vacío');
+    }
+
+    const resultado = await Materias.updateAsync(id, {
+      $set: {
+        nombre: nombreLimpio,
+        descripcion: limpiarTexto(descripcion),
+        actualizadaEn: new Date(),
+      },
+    });
+
+    console.log('MATERIA EDITADA', id, resultado);
+    return resultado;
   },
 
-  'salas.terminar': async function (salaId, puntos) {
-    check(salaId, String);
-    check(puntos, Number);
-    return Salas.updateAsync(salaId, { $set: { puntos, estado: 'terminada', termino: new Date() } });
+  async 'materias.borrar'(id) {
+    check(id, String);
+    console.log('BORRANDO MATERIA', id);
+
+    // 1. Primero borra todas sus preguntas
+    const preguntasBorradas = await Preguntas.removeAsync({ materiaId: id });
+    console.log('Preguntas borradas', preguntasBorradas);
+
+    // 2. Luego borra la materia
+    const materiasBorradas = await Materias.removeAsync(id);
+    console.log('Materias borradas', materiasBorradas);
+
+    return materiasBorradas;
   },
 
-  // =============================
-  // 5. METODOS - RANKING / STATS
-  // =============================
-  'jugadores.guardarResultado': async function (datos) {
-    check(datos, { nombre: String, avatar: Match.Maybe(String), puntos: Number, correctas: Number, totalPreguntas: Number, modo: String });
-    return Jugadores.insertAsync({ nombre: datos.nombre.trim(), avatar: datos.avatar || '🦊', puntos: datos.puntos, correctas: datos.correctas, totalPreguntas: datos.totalPreguntas, precision: datos.totalPreguntas > 0 ? Math.round((datos.correctas / datos.totalPreguntas) * 100) : 0, modo: datos.modo, fecha: new Date() });
+  async 'materias.contarPreguntas'(materiaId) {
+    check(materiaId, String);
+    return await Preguntas.find({ materiaId }).countAsync();
   },
 
-  'jugadores.limpiarRanking': async function () {
-    return Jugadores.removeAsync({});
+  // ---------- PREGUNTAS ----------
+
+  async 'preguntas.crear'(materiaId, texto, opciones, respuestaCorrecta) {
+    check(materiaId, String);
+    check(texto, String);
+    check(opciones, [String]);
+    check(respuestaCorrecta, Number);
+
+    const textoLimpio = limpiarTexto(texto);
+    if (!textoLimpio) {
+      throw new Meteor.Error('texto-vacio', 'La pregunta no puede estar vacía');
+    }
+
+    const opcionesLimpias = validarOpciones(opciones);
+
+    if (respuestaCorrecta < 0 || respuestaCorrecta >= opcionesLimpias.length) {
+      throw new Meteor.Error('respuesta-invalida', 'La respuesta correcta no es válida');
+    }
+
+    // Verificar que la materia exista
+    const materia = await Materias.findOneAsync(materiaId);
+    if (!materia) {
+      throw new Meteor.Error('materia-no-existe', 'La materia no existe');
+    }
+
+    const id = await Preguntas.insertAsync({
+      materiaId,
+      texto: textoLimpio,
+      opciones: opcionesLimpias,
+      respuestaCorrecta,
+      creadaEn: new Date(),
+      actualizadaEn: new Date(),
+    });
+
+    console.log('PREGUNTA CREADA', id);
+    return id;
   },
 
-  'salas.limpiarAntiguas': async function () {
-    const hace2Dias = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-    return Salas.removeAsync({ creada: { $lt: hace2Dias } });
+  async 'preguntas.editar'(id, texto, opciones, respuestaCorrecta) {
+    check(id, String);
+    check(texto, String);
+    check(opciones, [String]);
+    check(respuestaCorrecta, Number);
+
+    const textoLimpio = limpiarTexto(texto);
+    if (!textoLimpio) {
+      throw new Meteor.Error('texto-vacio', 'La pregunta no puede estar vacía');
+    }
+
+    const opcionesLimpias = validarOpciones(opciones);
+
+    const resultado = await Preguntas.updateAsync(id, {
+      $set: {
+        texto: textoLimpio,
+        opciones: opcionesLimpias,
+        respuestaCorrecta,
+        actualizadaEn: new Date(),
+      },
+    });
+
+    console.log('PREGUNTA EDITADA', id);
+    return resultado;
   },
 
-  'stats.generales': async function () {
-    return {
-      totalMaterias: await Materias.find().countAsync(),
-      totalPreguntas: await Preguntas.find().countAsync(),
-      totalSalas: await Salas.find().countAsync(),
-      totalJugadores: await Jugadores.find().countAsync(),
-      fecha: new Date(),
-    };
+  async 'preguntas.crearLote'(materiaId, lista) {
+    check(materiaId, String);
+    check(lista, Array);
+
+    // Borra las anteriores de esa materia
+    await Preguntas.removeAsync({ materiaId });
+    console.log('LOTE: preguntas anteriores borradas de', materiaId);
+
+    // Inserta las nuevas una por una
+    let insertadas = 0;
+    for (const p of lista) {
+      if (!p || !p.texto || !Array.isArray(p.opciones)) continue;
+      const opcionesLimpias = validarOpciones(p.opciones);
+      await Preguntas.insertAsync({
+        materiaId,
+        texto: limpiarTexto(p.texto),
+        opciones: opcionesLimpias,
+        respuestaCorrecta: p.respuestaCorrecta || 0,
+        creadaEn: new Date(),
+        actualizadaEn: new Date(),
+      });
+      insertadas += 1;
+    }
+
+    console.log('LOTE: insertadas', insertadas);
+    return insertadas;
   },
+
+  async 'preguntas.borrar'(id) {
+    check(id, String);
+    console.log('BORRANDO PREGUNTA', id);
+    const resultado = await Preguntas.removeAsync(id);
+    console.log('Pregunta borrada', resultado);
+    return resultado;
+  },
+
+  async 'preguntas.limpiarPorMateria'(materiaId) {
+    check(materiaId, String);
+    console.log('LIMPIANDO PREGUNTAS DE', materiaId);
+    const resultado = await Preguntas.removeAsync({ materiaId });
+    console.log('Preguntas limpiadas', resultado);
+    return resultado;
+  },
+
+  async 'preguntas.duplicar'(id) {
+    check(id, String);
+    const original = await Preguntas.findOneAsync(id);
+    if (!original) {
+      throw new Meteor.Error('pregunta-no-existe', 'La pregunta no existe');
+    }
+    delete original._id;
+    original.creadaEn = new Date();
+    original.actualizadaEn = new Date();
+    original.texto = original.texto + ' (copia)';
+    return await Preguntas.insertAsync(original);
+  },
+
+  async 'resultados.guardar'(datos) {
+  check(datos, Object);
+  return await Resultados.insertAsync({
+    materiaId: datos.materiaId,
+    materiaNombre: datos.materiaNombre,
+    nombreAlumno: datos.nombreAlumno || 'Anónimo',
+    aciertos: datos.aciertos,
+    total: datos.total,
+    porcentaje: Math.round((datos.aciertos / datos.total) * 100),
+    fecha: new Date(),
+  });
+},
+
+async 'resultados.borrar'(id) {
+  check(id, String);
+  return await Resultados.removeAsync(id);
+},
+
+async 'resultados.borrarTodos'() {
+  return await Resultados.removeAsync({});
+},
 });
 
-// =============================
-// 6. INICIO
-// =============================
-Meteor.startup(async () => {
-  const totalMaterias = await Materias.find().countAsync();
-  const totalPreguntas = await Preguntas.find().countAsync();
-  const totalJugadores = await Jugadores.find().countAsync();
-  console.log('=================================');
-  console.log('EduQuiz Battle - Servidor listo');
-  console.log('Materias:', totalMaterias);
-  console.log('Preguntas:', totalPreguntas);
-  console.log('Jugadores:', totalJugadores);
-  console.log('Sin datos de ejemplo - todo lo crea el usuario');
-  console.log('=================================');
+Meteor.startup(() => {
+  console.log('EduQuiz servidor listo. Materias y Preguntas cargadas.');
+});
+
+Meteor.methods({
+  'salas.crear'(datos) {
+    const codigo = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const id = Salas.insert({
+      nombre: datos.nombre,
+      codigo: codigo,
+      puntos: 0,
+      materias: datos.materias,
+      modo: datos.modo,
+      jugadores: [{ nombre: datos.nombre, avatar: datos.avatar, puntos: 0 }],
+      creadoEn: new Date()
+    });
+    return { _id: id, codigo };
+  },
+
+  'salas.unirse'(codigo, nombre, avatar) {
+    const codigoLimpio = codigo.trim().toUpperCase();
+    const sala = Salas.findOne({ codigo: codigoLimpio });
+    if (!sala) throw new Meteor.Error('no-existe', 'Esa sala no existe');
+    const yaEsta = sala.jugadores.find(j => j.nombre === nombre);
+    if (!yaEsta) {
+      Salas.update(sala._id, { $push: { jugadores: { nombre, avatar, puntos: 0 } } });
+    }
+    return Salas.findOne(sala._id);
+  }
 });

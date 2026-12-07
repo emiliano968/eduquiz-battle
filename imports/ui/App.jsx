@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useTracker } from 'meteor/react-meteor-data';
-import { Materias, Preguntas, Salas, Jugadores } from '../api/colecciones';
+import { Materias, Preguntas, Salas, Resultados, Jugadores } from '../api/colecciones';
 
 const revolver = (arr) => [...arr].sort(() => Math.random() - 0.5);
 const COLORES = ['#ef4444','#f97316','#eab308','#22c55e','#06b6d4','#3b82f6','#a855f7','#ec4899'];
@@ -15,6 +15,7 @@ export function App() {
   const [miSala, setMiSala] = useState(null);
   const [materiasSel, setMateriasSel] = useState([]);
   const [modo, setModo] = useState('normal'); // normal | contrarreloj | supervivencia
+  const [mezclar, setMezclar] = useState(true);
   const [preguntaActual, setPreguntaActual] = useState(0);
   const [puntos, setPuntos] = useState(0);
   const [racha, setRacha] = useState(0);
@@ -26,6 +27,9 @@ export function App() {
   const [busqueda, setBusqueda] = useState('');
   const [filtroMateria, setFiltroMateria] = useState('todas');
   const [mostrarCodigo, setMostrarCodigo] = useState(false);
+  const [vista, setVista] = useState('materias'); // 'materias' | 'resultados'
+  const [nombreAlumno, setNombreAlumno] = useState('');
+  const resultados = useTracker(() => Resultados.find({}, { sort: { fecha: -1 } }).fetch());
 
   // Formularios
   const [nuevaMateria, setNuevaMateria] = useState('');
@@ -57,8 +61,8 @@ export function App() {
     let base = todasPreguntas;
     if (materiasSel.length > 0) base = base.filter(p => materiasSel.includes(p.materiaId));
     if (modo === 'contrarreloj') base = base.slice(0, 10);
-    return revolver(base);
-  }, [materiasSel, todasPreguntas, pantalla, modo]);
+    return mezclar ? revolver(base) : base;
+ }, [materiasSel, todasPreguntas, modo, mezclar]);
 
   // TIMER
   useEffect(() => {
@@ -97,37 +101,26 @@ export function App() {
 
   const crearMateria = () => {
   if (!nuevaMateria.trim()) return alert('Escribe el nombre de la materia');
-  Meteor.call('materias.crear', {
-    nombre: nuevaMateria,
-    emoji: '📚',
-    color: '#7c3aed',
-    descripcion: '',
-    creador: nombre || 'Anónimo'
-  }, (err, res) => {
+  Meteor.call('materias.crear', nuevaMateria.trim(), descMateria || '', (err, res) => {
     if (err) {
-      alert('Error: ' + err.reason);
-      return;
+      alert('Error: ' + (err.reason || err.message));
+    } else {
+      alert('¡Materia creada!');
+      setNuevaMateria('');
+      setDescMateria('');
+      setPantalla('inicio');
     }
-    alert('¡Materia creada!');
-    setNuevaMateria('');
   });
 };
+  
 
   const crearPregunta = () => {
   if (!materiaPregunta) return alert('Elige una materia');
   if (!nuevaPregunta.trim()) return alert('Escribe la pregunta');
   if (ops.some(o => !o.trim())) return alert('Llena las 4 opciones');
-  if (!correcta) return alert('Marca la respuesta correcta');
+  if (correcta === '' || correcta === null || correcta === undefined) return alert('Marca la respuesta correcta');
 
-  Meteor.call('preguntas.crear', {
-    materiaId: materiaPregunta,
-    texto: nuevaPregunta,
-    opciones: ops,
-    respuesta: correcta,
-    dificultad: dificultad,
-    explicacion: explicacion,
-    creador: nombre || 'Anónimo'
-  }, (err, res) => {
+  Meteor.call('preguntas.crear', materiaPregunta, nuevaPregunta.trim(), ops, ops.indexOf(correcta), (err, res) => {
     if (err) {
       alert('Error: ' + err.reason);
       return;
@@ -167,7 +160,7 @@ export function App() {
     clearInterval(timerRef.current);
     const pregunta = preguntasJuego[preguntaActual];
     setSeleccionada(opcion);
-    if (opcion === pregunta.respuesta) {
+    if (opcion === pregunta.opciones[pregunta.respuestaCorrecta]){
       const bonusTiempo = tiempo * 5;
       const bonusRacha = racha >= 2 ? 50 : 0;
       const ganado = 100 + bonusTiempo + bonusRacha;
@@ -184,7 +177,7 @@ export function App() {
         setTimeout(() => terminarJuego(), 1500);
         return;
       }
-      setFeedback(`incorrecto:${pregunta.respuesta}`);
+      setFeedback(`incorrecto:${pregunta.opciones[pregunta.respuestaCorrecta]}`);
     }
     setTimeout(() => {
       setFeedback(null); setSeleccionada(null);
@@ -198,6 +191,15 @@ export function App() {
     const total = puntos;
     Jugadores.insert({ nombre, avatar, puntos: total, correctas, totalPreguntas: preguntasJuego.length, modo, materias: materiasSel, fecha: new Date() });
     if (miSala) Salas.update(miSala._id, { $set: { puntos: total } });
+    Resultados.insert({
+    nombreAlumno: nombre || 'Anónimo',
+    materiaId: preguntasJuego[0]?.materiaId || 'general',
+    materiaNombre: Materias.findOne({ _id: preguntasJuego[0]?.materiaId })?.nombre || 'General',
+    aciertos: correctas,
+    total: preguntasJuego.length,
+    puntos: total,
+    fecha: new Date(),
+    });
     setPantalla('resultado');
   };
 
@@ -214,7 +216,7 @@ export function App() {
     const pregunta = preguntasJuego[preguntaActual];
     if (!pregunta) return <div style={s.fondo}><h1>No hay preguntas</h1><button style={s.btn} onClick={reiniciar}>Volver</button></div>;
     const mat = materias.find(m => m._id === pregunta.materiaId);
-    const opcionesRev = revolver(pregunta.opciones);
+    const opcionesRev = mezclar ? revolver(pregunta.opciones) : pregunta.opciones;
     const porcTiempo = (tiempo / 20) * 100;
     return (
       <div style={s.fondo}>
@@ -257,7 +259,14 @@ export function App() {
           <p style={{textAlign:'center', fontSize:12, color:'#64748b'}}>Toca para mostrar / ocultar</p>
           <p>👤 {avatar} {nombre} • Modo: {modo} • Materias: {materiasSel.length || 'Todas'}</p>
           <p>❓ Preguntas revueltas: {preguntasJuego.length}</p>
-          <button style={{...s.btn, background:'#22c55e', fontSize:20, padding:18}} onClick={()=>setPantalla('juego')}>▶️ ¡A JUGAR!</button>
+          <button style={{...s.btn, background:'#22c55e', fontSize:20, padding:18}} onClick={()=>setPantalla('juego')}>▶️ ¡A JUGAR!  
+            <input
+            style={s.input}
+            placeholder="✏️ Tu nombre (para el historial)"
+            value={nombre}
+            onChange={e => setNombre(e.target.value)}
+           />
+          </button>
           <button style={{...s.btn, background:'#64748b'}} onClick={reiniciar}>Salir</button>
         </div>
       </div>
@@ -287,6 +296,31 @@ export function App() {
       </div>
     );
   }
+
+  {vista === 'resultados' && (
+  <div>
+    <h2>📊 Resultados</h2>
+    <button onClick={() => Meteor.call('resultados.borrarTodos')}>Borrar todo el historial</button>
+    {resultados.length === 0 ? <p>Aún no hay resultados</p> : (
+      <table>
+        <thead>
+          <tr><th>Alumno</th><th>Materia</th><th>Calificación</th><th>Fecha</th><th></th></tr>
+        </thead>
+        <tbody>
+          {resultados.map(r => (
+            <tr key={r._id}>
+              <td>{r.nombreAlumno}</td>
+              <td>{r.materiaNombre}</td>
+              <td>{r.aciertos} / {r.total} - {r.porcentaje}%</td>
+              <td>{new Date(r.fecha).toLocaleString()}</td>
+              <td><button onClick={() => Meteor.call('resultados.borrar', r._id)}>🗑️</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+  </div>
+)}
 
   // ============ INICIO ============
   return (
@@ -341,7 +375,11 @@ export function App() {
               })}
               {materias.length===0 && <p>👇 Primero crea una materia en la pestaña Materias</p>}
             </div>
+            
             <p style={{fontSize:13, color:'#64748b'}}>🎲 Preguntas en esta partida: <b>{preguntasJuego.length}</b> • Se revuelven solas cada partida</p>
+            <label style={{display:'flex', gap:8, alignItems:'center', fontSize:14, margin:'8px 0'}}>
+  <input type="checkbox" checked={mezclar} onChange={e=>setMezclar(e.target.checked)} /> Preguntas revueltas
+</label>
             <button style={{...s.btn, fontSize:18, padding:16}} onClick={crearSala}>✨ Crear Sala y Jugar</button>
             <div style={{display:'flex', gap:8}}>
               <input style={{...s.input, flex:1}} placeholder="Código de sala" value={codigoSala} onChange={e=>setCodigoSala(e.target.value.toUpperCase())} />
@@ -365,7 +403,7 @@ export function App() {
             return (
               <div key={m._id} style={{...s.fila, borderLeft:`6px solid ${m.color}`, paddingLeft:10}}>
                 <span><b>{m.emoji} {m.nombre}</b> <br/><small>{m.descripcion || ''} • {cant} preguntas • por {m.creador}</small></span>
-                <button style={s.btnChico} onClick={()=>{ if(confirm(`¿Borrar ${m.nombre}?`)){ Materias.remove(m._id); todasPreguntas.filter(p=>p.materiaId===m._id).forEach(p=>Preguntas.remove(p._id)); } }}>🗑️</button>
+                <button style={s.btnChico} onClick={()=>{ if(confirm(`Borrar ${m.nombre}?`)){ Meteor.call('materias.borrar', m._id, (err, res)=>{ console.log('RESULTADO BORRAR', err, res); }); } }}>🗑️</button>
               </div>
             );
           })}
@@ -406,7 +444,7 @@ export function App() {
               <div key={p._id} style={s.preguntaCard}>
                 <div style={{display:'flex', justifyContent:'space-between'}}><span style={{...s.chip, background:m?.color||'#7c3aed', color:'white'}}>{m?.emoji} {m?.nombre}</span><span>{p.dificultad==='facil'?'🟢':p.dificultad==='media'?'🟡':'🔴'}</span></div>
                 <b>{p.texto}</b>
-                <div style={{display:'flex', flexWrap:'wrap', gap:6}}>{p.opciones.map((o,i)=><span key={i} style={{...s.chip, background: o===p.respuesta ? '#dcfce7' : '#f1f5f9'}}>{o===p.respuesta?'✅ ':''}{o}</span>)}</div>
+                <div style={{display:'flex', flexWrap:'wrap', gap:6}}>{p.opciones.map((o,i)=><span key={i} style={{...s.chip, background: i===p.respuestaCorrecta ? '#dcfce7' : '#f1f5f9'}}>{i===p.respuestaCorrecta? '✅':''}{o}</span>)}</div>
                 {p.explicacion && <small>💡 {p.explicacion}</small>}
                 <div style={{display:'flex', justifyContent:'space-between'}}><small>Por {p.creador}</small><button style={s.btnChico} onClick={()=>Preguntas.remove(p._id)}>🗑️ Borrar</button></div>
               </div>
