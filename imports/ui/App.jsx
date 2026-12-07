@@ -120,7 +120,7 @@ export function App() {
   if (ops.some(o => !o.trim())) return alert('Llena las 4 opciones');
   if (correcta === '' || correcta === null || correcta === undefined) return alert('Marca la respuesta correcta');
 
-  Meteor.call('preguntas.crear', materiaPregunta, nuevaPregunta.trim(), ops, ops.indexOf(correcta), (err, res) => {
+  Meteor.call('preguntas.crear', materiaPregunta, nuevaPregunta.trim(), ops, ops.indexOf(correcta), explicacion, (err, res) => {
     if (err) {
       alert('Error: ' + err.reason);
       return;
@@ -217,7 +217,7 @@ export function App() {
     const pregunta = preguntasJuego[preguntaActual];
     if (!pregunta) return <div style={s.fondo}><h1>No hay preguntas</h1><button style={s.btn} onClick={reiniciar}>Volver</button></div>;
     const mat = materias.find(m => m._id === pregunta.materiaId);
-    const opcionesRev = mezclar ? revolver(pregunta.opciones) : pregunta.opciones;
+    const opcionesRev = pregunta.opciones;
     const porcTiempo = (tiempo / 20) * 100;
     return (
       <div style={s.fondo}>
