@@ -134,26 +134,27 @@ export function App() {
 };
 
   const crearSala = () => {
-    if (!nombre.trim()) return alert('Escribe tu nombre primero');
-    if (preguntasJuego.length === 0) return alert('No hay preguntas en esas materias. Crea algunas primero.');
-    const codigo = Math.random().toString(36).substring(2,6).toUpperCase();
-    const id = Salas.insert({ nombre, codigo, puntos: 0, materias: materiasSel, modo, jugadores: [{ nombre, avatar }], creada: new Date() });
-    setMiSala({ _id: id, codigo });
-    setCodigoSala(codigo);
+  if (!nombre.trim()) return alert('Escribe tu nombre primero');
+  if (preguntasJuego.length === 0) return alert('No hay preguntas en esas materias. Crea algunas primero.');
+  Meteor.call('salas.crear', { nombre, avatar, materias: materiasSel, modo }, (err, res) => {
+    if (err) return alert(err.reason || err.message);
+    setMiSala(res);
+    setCodigoSala(res.codigo);
     setPuntos(0); setPreguntaActual(0); setRacha(0); setCorrectas(0); setMejorRacha(0);
     setPantalla('lobby');
-  };
+  });
+};
 
-  const unirseSala = () => {
-    if (!nombre.trim()) return alert('Escribe tu nombre');
-    const sala = Salas.findOne({ codigo: codigoSala.toUpperCase() });
-    if (!sala) return alert('Esa sala no existe ❌');
-    Salas.update(sala._id, { $push: { jugadores: { nombre, avatar } } });
+ const unirseSala = () => {
+  if (!nombre.trim()) return alert('Escribe tu nombre');
+  Meteor.call('salas.unirse', codigoSala, nombre, avatar, (err, sala) => {
+    if (err) return alert('Esa sala no existe ❌');
     setMiSala(sala);
     if (sala.materias) setMateriasSel(sala.materias);
     if (sala.modo) setModo(sala.modo);
     setPantalla('lobby');
-  };
+  });
+ };
 
   const responder = (opcion) => {
     if (feedback) return;
