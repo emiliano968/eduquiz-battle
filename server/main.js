@@ -272,28 +272,28 @@ Meteor.startup(() => {
 });
 
 Meteor.methods({
-  'salas.crear'(datos) {
-    const codigo = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const id = Salas.insert({
-      nombre: datos.nombre,
-      codigo: codigo,
-      puntos: 0,
-      materias: datos.materias,
-      modo: datos.modo,
-      jugadores: [{ nombre: datos.nombre, avatar: datos.avatar, puntos: 0 }],
-      creadoEn: new Date()
-    });
-    return { _id: id, codigo };
-  },
+  'salas.crear': async function (datos) {
+  const codigo = Math.random().toString(36).substring(2, 6).toUpperCase();
+  const id = await Salas.insertAsync({
+    nombre: datos.nombre,
+    codigo: codigo,
+    puntos: 0,
+    materias: datos.materias,
+    modo: datos.modo,
+    jugadores: [{ nombre: datos.nombre, avatar: datos.avatar, puntos: 0 }],
+    creadoEn: new Date()
+  });
+  return { _id: id, codigo };
+},
 
-  'salas.unirse'(codigo, nombre, avatar) {
-    const codigoLimpio = codigo.trim().toUpperCase();
-    const sala = Salas.findOne({ codigo: codigoLimpio });
-    if (!sala) throw new Meteor.Error('no-existe', 'Esa sala no existe');
-    const yaEsta = sala.jugadores.find(j => j.nombre === nombre);
-    if (!yaEsta) {
-      Salas.update(sala._id, { $push: { jugadores: { nombre, avatar, puntos: 0 } } });
-    }
-    return Salas.findOne(sala._id);
+'salas.unirse': async function (codigo, nombre, avatar) {
+   const codigoLimpio = codigo.trim().toUpperCase();
+   const sala = await Salas.findOneAsync({ codigo: codigoLimpio });
+   if (!sala) throw new Meteor.Error('no-existe', 'Esa sala no existe');
+   const yaEsta = sala.jugadores.find(j => j.nombre === nombre);
+   if (!yaEsta) {
+    await Salas.updateAsync(sala._id, { $push: { jugadores: { nombre, avatar, puntos: 0 } } });
   }
+  return await Salas.findOneAsync(sala._id);
+   }
 });
